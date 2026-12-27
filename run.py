@@ -8,6 +8,7 @@ import duckdb
 from src.clean import clean
 from src.ingest import IngestError, ingest
 from src.report import write_report
+from src.research import report_lines, research
 
 
 def main():
@@ -28,6 +29,8 @@ def main():
             con.execute(f"COPY (SELECT * FROM clean.{name} ORDER BY file, line_no) "
                         f"TO '{log_path}' (HEADER)")
         write_report(con, out_dir / "inspect.txt")
+        answer = report_lines(research(con))
+        (out_dir / "research_answer.txt").write_text("\n".join(answer) + "\n", encoding="utf-8")
     except IngestError as error:
         sys.exit(f"ERROR: {error}")
     finally:
@@ -41,6 +44,7 @@ def main():
     for table, (loaded, kept, removed) in cleaned.items():
         print(f"{table:<14}{loaded:>12,}{kept:>12,}{removed:>10,}")
     print(f"\nRule counts and checks: {out_dir / 'inspect.txt'}")
+    print("\n" + "\n".join(answer))
 
 
 if __name__ == "__main__":

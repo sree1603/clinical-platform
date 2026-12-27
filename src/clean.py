@@ -101,6 +101,9 @@ def load_rules(con):
 def clean_observations(con):
     stage(con, "observations")
     load_rules(con)
+    # Some exports write the word "null" for a missing unit.
+    con.execute("ALTER TABLE staged ADD COLUMN null_word BOOLEAN DEFAULT false")
+    con.execute("UPDATE staged SET null_word = true, UNITS = NULL WHERE lower(UNITS) = 'null'")
     # Target unit of a test: the written rule, else the unit most of its rows use.
     con.execute("""
         CREATE OR REPLACE TEMP TABLE targets AS
@@ -138,8 +141,9 @@ def clean_observations(con):
         LEFT JOIN unit_rules r ON r.code = s.CODE AND r.from_unit = s.UNITS""")
     converted = "TYPE = 'numeric' AND UNITS <> target"
     log_fix(con, "observations", converted, "unit standardised by a rule")
+    log_fix(con, "observations", "null_word", "unit written as null treated as blank")
     return publish(con, "observations", f"""
-        * EXCLUDE (copy_no, reason, day, number, target, factor, shift, low, high)
+        * EXCLUDE (copy_no, reason, day, number, target, factor, shift, low, high, null_word)
         REPLACE (day AS DATE,
                  CASE WHEN TYPE = 'numeric' THEN target ELSE UNITS END AS UNITS),
         CASE WHEN TYPE <> 'numeric' THEN NULL
