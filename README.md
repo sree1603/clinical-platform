@@ -12,7 +12,8 @@
     python -m pytest -q
 
 ## Status
-Modules 1 (ingest), 2 (clean) 3 (research query) and 4 (privacy) built.
+Modules 1 (ingest), 2 (clean) 3 (research query) 4 (privacy) and 5 (query API) built.
+API: `uvicorn src.api:app`, then open http://127.0.0.1:8000/docs.
 Key: set PSEUDONYM_KEY, or one is created once in pseudonym.key (never commit it).
 Limit: a 29 February birthday counts from 1 March in other years. Limit: each record must be on one line.
 
