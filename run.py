@@ -5,7 +5,9 @@ from pathlib import Path
 
 import duckdb
 
+from src.clean import clean
 from src.ingest import IngestError, ingest
+from src.report import write_report
 
 
 def main():
@@ -20,9 +22,12 @@ def main():
     con = duckdb.connect(str(out_dir / "clinical.duckdb"))
     try:
         report = ingest(args.data, con, out_dir)
-        log_path = (out_dir / "rejected_rows.csv").as_posix().replace("'", "''")
-        con.execute(f"COPY (SELECT * FROM clean.rejected_rows ORDER BY file, line_no) "
-                    f"TO '{log_path}' (HEADER)")
+        cleaned = clean(con)
+        for name in ("rejected_rows", "fixed_rows"):
+            log_path = (out_dir / f"{name}.csv").as_posix().replace("'", "''")
+            con.execute(f"COPY (SELECT * FROM clean.{name} ORDER BY file, line_no) "
+                        f"TO '{log_path}' (HEADER)")
+        write_report(con, out_dir / "inspect.txt")
     except IngestError as error:
         sys.exit(f"ERROR: {error}")
     finally:
@@ -31,6 +36,11 @@ def main():
     print(f"{'table':<14}{'lines':>12}{'loaded':>12}{'rejected':>10}")
     for table, (total, loaded, rejected) in report.items():
         print(f"{table:<14}{total:>12,}{loaded:>12,}{rejected:>10,}")
+
+    print(f"\n{'cleaning':<14}{'loaded':>12}{'kept':>12}{'removed':>10}")
+    for table, (loaded, kept, removed) in cleaned.items():
+        print(f"{table:<14}{loaded:>12,}{kept:>12,}{removed:>10,}")
+    print(f"\nRule counts and checks: {out_dir / 'inspect.txt'}")
 
 
 if __name__ == "__main__":

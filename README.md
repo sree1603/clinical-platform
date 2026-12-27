@@ -12,6 +12,6 @@
     python -m pytest -q
 
 ## Status
-Module 1 (ingest) done. Limit: each record must be on one line.
+Modules 1 (ingest) and 2 (clean) built. Limit: each record must be on one line.
 
 Data: Coherent Data Set, MITRE, CC BY 4.0 (not included in this repository).

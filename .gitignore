@@ -13,3 +13,6 @@ data_summary.txt
 .venv/
 __pycache__/
 .pytest_cache/
+
+# hand-written rule tables are part of the code
+!rules/*.csv
