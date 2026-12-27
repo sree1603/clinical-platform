@@ -88,10 +88,11 @@ def clean_events(con, table):
 
 def load_rules(con):
     con.execute("CREATE OR REPLACE TEMP TABLE unit_rules "
-                "(code VARCHAR, from_unit VARCHAR, to_unit VARCHAR, factor DOUBLE, shift DOUBLE)")
+                "(code VARCHAR, from_unit VARCHAR, to_unit VARCHAR, factor DOUBLE, shift DOUBLE, "
+                "low DOUBLE, high DOUBLE)")
     with open(RULES / "units.csv", encoding="utf-8", newline="") as f:
-        rows = [tuple(r.values()) for r in csv.DictReader(f)]
-    con.executemany("INSERT INTO unit_rules VALUES (?, ?, ?, ?, ?)", rows)
+        rows = [tuple(v or None for v in r.values()) for r in csv.DictReader(f)]
+    con.executemany("INSERT INTO unit_rules VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
     if con.execute("SELECT 1 FROM unit_rules GROUP BY code "
                    "HAVING count(DISTINCT to_unit) > 1").fetchone():
         raise IngestError("rules/units.csv: a code has more than one target unit")
@@ -113,7 +114,7 @@ def clean_observations(con):
         FROM usual FULL JOIN written USING (code)""")
     con.execute("""
         CREATE OR REPLACE TEMP TABLE checked AS
-        SELECT s.*, t.unit AS target, r.factor, r.shift, CASE
+        SELECT s.*, t.unit AS target, r.factor, r.shift, r.low, r.high, CASE
             WHEN s.copy_no > 1 THEN 'exact duplicate'
             WHEN p.Id IS NULL THEN 'unknown or rejected patient'
             WHEN s.CODE IS NULL THEN 'missing CODE'
@@ -127,15 +128,18 @@ def clean_observations(con):
                 THEN 'missing unit'
             WHEN s.TYPE = 'numeric' AND s.UNITS <> t.unit AND r.factor IS NULL
                 THEN 'unrecognised unit for this test'
+            WHEN s.TYPE = 'numeric' AND (s.number * r.factor + r.shift < r.low
+                                         OR s.number * r.factor + r.shift > r.high)
+                THEN 'value outside the plausible range'
         END AS reason
         FROM (SELECT *, day_of(DATE) AS day, TRY_CAST(VALUE AS DOUBLE) AS number FROM staged) s
         LEFT JOIN clean.patients p ON p.Id = s.PATIENT
         LEFT JOIN targets t ON t.code = s.CODE
         LEFT JOIN unit_rules r ON r.code = s.CODE AND r.from_unit = s.UNITS""")
     converted = "TYPE = 'numeric' AND UNITS <> target"
-    log_fix(con, "observations", converted, "unit converted")
+    log_fix(con, "observations", converted, "unit standardised by a rule")
     return publish(con, "observations", f"""
-        * EXCLUDE (copy_no, reason, day, number, target, factor, shift)
+        * EXCLUDE (copy_no, reason, day, number, target, factor, shift, low, high)
         REPLACE (day AS DATE,
                  CASE WHEN TYPE = 'numeric' THEN target ELSE UNITS END AS UNITS),
         CASE WHEN TYPE <> 'numeric' THEN NULL

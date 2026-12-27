@@ -17,7 +17,10 @@ FILES = {
                      "2002-02-01T00:00:00Z,p1,4548-4,HbA1c,43,mmol/mol,numeric",  # wrong unit
                      "2002-02-30T00:00:00Z,p1,4548-4,HbA1c,6.0,%,numeric",      # impossible
                      "1970-01-01T00:00:00Z,p1,4548-4,HbA1c,6.0,%,numeric",      # before birth
-                     "2002-03-01T00:00:00Z,nobody,4548-4,HbA1c,6.0,%,numeric"],  # unknown
+                     "2002-03-01T00:00:00Z,nobody,4548-4,HbA1c,6.0,%,numeric",  # unknown
+                     "2002-04-01T00:00:00Z,p1,4548-4,HbA1c,43,%,numeric",       # wrong scale
+                     "2002-01-01T00:00:00Z,p1,10834-0,Globulin,2.7,g/L,numeric",   # mislabelled
+                     "2002-01-01T00:00:00Z,p1,10834-0,Globulin,27,g/L,numeric"],  # true g/L
 }
 
 
@@ -35,7 +38,9 @@ def test_bad_observations_are_removed_with_a_reason(con):
     rows = con.execute("SELECT line_no, reason FROM clean.rejected_rows ORDER BY 1").fetchall()
     assert rows == [(3, "exact duplicate"), (4, "unrecognised unit for this test"),
                     (5, "missing or unreadable DATE"), (6, "DATE before birth"),
-                    (7, "unknown or rejected patient")]
+                    (7, "unknown or rejected patient"),
+                    (8, "value outside the plausible range"),
+                    (10, "value outside the plausible range")]
 
 
 def test_bad_stop_keeps_the_metformin_start(con):
@@ -54,3 +59,9 @@ def test_bad_stop_keeps_the_metformin_start(con):
 ])
 def test_generic_names(description, expected):
     assert generic_name(description) == expected
+
+
+def test_mislabelled_unit_is_standardised(con):
+    row = con.execute("SELECT UNITS, value_num FROM clean.observations "
+                      "WHERE CODE = '10834-0'").fetchone()
+    assert row == ("g/dL", 2.7)
