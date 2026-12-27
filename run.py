@@ -7,6 +7,7 @@ import duckdb
 
 from src.clean import clean
 from src.ingest import IngestError, ingest
+from src.privacy import build_private, load_key, private_research
 from src.report import write_report
 from src.research import report_lines, research
 
@@ -29,7 +30,11 @@ def main():
             con.execute(f"COPY (SELECT * FROM clean.{name} ORDER BY file, line_no) "
                         f"TO '{log_path}' (HEADER)")
         write_report(con, out_dir / "inspect.txt")
-        answer = report_lines(research(con))
+        build_private(con, load_key(Path(__file__).parent / "pseudonym.key"))
+        counts = private_research(con)
+        if counts != research(con):
+            raise IngestError("private and clean tables give different answers")
+        answer = report_lines(counts)
         (out_dir / "research_answer.txt").write_text("\n".join(answer) + "\n", encoding="utf-8")
     except IngestError as error:
         sys.exit(f"ERROR: {error}")
