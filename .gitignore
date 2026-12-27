@@ -1,0 +1,15 @@
+# data, databases, logs and secrets never go to Git
+*.csv
+*.zip
+*.duckdb
+*.duckdb.wal
+*.pdf
+data/
+coherent-clinical-data-csv/
+output/
+data_summary.txt
+.env
+*.key
+.venv/
+__pycache__/
+.pytest_cache/

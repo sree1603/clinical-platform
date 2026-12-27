@@ -1,0 +1,37 @@
+"""One command to run the pipeline: python run.py --data <folder>"""
+import argparse
+import sys
+from pathlib import Path
+
+import duckdb
+
+from src.ingest import IngestError, ingest
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Mini Clinical Data Platform")
+    parser.add_argument("--data", required=True, help="folder with the four CSV files")
+    parser.add_argument("--out", default="output", help="folder for the database and logs")
+    args = parser.parse_args()
+
+    out_dir = Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    con = duckdb.connect(str(out_dir / "clinical.duckdb"))
+    try:
+        report = ingest(args.data, con, out_dir)
+        log_path = (out_dir / "rejected_rows.csv").as_posix().replace("'", "''")
+        con.execute(f"COPY (SELECT * FROM clean.rejected_rows ORDER BY file, line_no) "
+                    f"TO '{log_path}' (HEADER)")
+    except IngestError as error:
+        sys.exit(f"ERROR: {error}")
+    finally:
+        con.close()
+
+    print(f"{'table':<14}{'lines':>12}{'loaded':>12}{'rejected':>10}")
+    for table, (total, loaded, rejected) in report.items():
+        print(f"{table:<14}{total:>12,}{loaded:>12,}{rejected:>10,}")
+
+
+if __name__ == "__main__":
+    main()
