@@ -2,7 +2,9 @@
 
 Start with: uvicorn src.api:app   (interactive page at http://127.0.0.1:8000/docs)
 """
+import logging
 import os
+import threading
 from typing import Literal
 
 import duckdb
@@ -13,7 +15,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.research import MIN_GROUP
 
-REFUSAL = f"Refused: fewer than {MIN_GROUP} patients match."
+REFUSAL = f"Refused: answering could reveal fewer than {MIN_GROUP} patients."
+log = logging.getLogger("uvicorn.error")
 
 
 class CountRequest(BaseModel):
@@ -70,7 +73,55 @@ def build_query(q):
             WHERE o.code = $lab AND o.value_num {q.operator} $value {after})""")
         params.update(lab=q.lab_code.strip(), value=q.value)
     prefix = f"WITH {', '.join(with_parts)} " if with_parts else ""
-    return f"{prefix}SELECT count(*) FROM private.patients p WHERE {' AND '.join(where)}", params
+    return (f"{prefix}SELECT p.patient_id FROM private.patients p "
+            f"WHERE {' AND '.join(where) or 'true'}"), params
+
+
+def wider_queries(q):
+    """The same query with one filter taken away, for each filter."""
+    changes = []
+    if q.diagnosis_code:
+        changes.append({"diagnosis_code": None})
+    if q.lab_code:
+        changes.append({"lab_code": None, "lab_after_first_drug": False})
+    if q.drug_name:
+        changes.append({"drug_name": None, "min_age_at_first_drug": None,
+                        "lab_after_first_drug": False})
+    if q.min_age_at_first_drug is not None:
+        changes.append({"min_age_at_first_drug": None})
+    # The "after first drug" date condition is not compared here: it blocked the research question.
+    # The history rule still refuses the second of those two queries.
+    return [q.model_copy(update=change) for change in changes]
+
+
+def patients_for(con, q):
+    sql, params = build_query(q)
+    used = {name: value for name, value in params.items() if f"${name}" in sql}
+    return frozenset(row[0] for row in con.execute(sql, used).fetchall())
+
+
+def small(n):
+    return 0 < n < MIN_GROUP
+
+
+class Guard:
+    """Refuses counts that would expose a small group, alone or by subtraction."""
+
+    def __init__(self):
+        self.answered = []  # patient sets already counted, kept in memory only
+        self.lock = threading.Lock()
+
+    def allows(self, matched, wider):
+        if len(matched) < MIN_GROUP:  # includes zero
+            return False
+        if any(small(len(group - matched)) for group in wider):  # those filtered out
+            return False
+        with self.lock:
+            if any(small(len(matched ^ earlier)) for earlier in self.answered):
+                return False
+            if matched not in self.answered:
+                self.answered.append(matched)
+        return True
 
 
 def create_app(db_path):
@@ -86,19 +137,24 @@ def create_app(db_path):
             problems.append({"field": field, "problem": item["msg"]})
         return JSONResponse({"detail": problems}, status_code=422)
 
+    guard = Guard()
+
     @app.post("/count")
     def count(request: CountRequest):
-        sql, params = build_query(request)
         try:
             con = duckdb.connect(str(db_path), read_only=True)
         except duckdb.Error:
             raise HTTPException(503, "Data is not ready. Run run.py first.")
         try:
-            n = con.execute(sql, params).fetchone()[0]
+            matched = patients_for(con, request)
+            wider = [patients_for(con, q) for q in wider_queries(request)]
         finally:
             con.close()
-        # Zero gets the same answer as 1 to 9, so a refusal reveals nothing more.
-        return {"refused": REFUSAL} if n < MIN_GROUP else {"count": n}
+        allowed = guard.allows(matched, wider)
+        # Only which filters were used is logged, never what was typed.
+        log.info("count query: filters=%s answered=%s",
+                 sorted(request.model_fields_set), allowed)
+        return {"count": len(matched)} if allowed else {"refused": REFUSAL}
 
     return app
 

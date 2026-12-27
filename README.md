@@ -42,7 +42,13 @@ Never commit that file.
 | `min_age_at_first_drug` | completed birthdays at the first date of `drug_name` |
 | `lab_after_first_drug` | the lab date is a later day than the first drug date |
 
-Counts under 10, including zero, are refused.
+Refused: counts under 10 (including zero), a filter that leaves out 1 to 9 patients, and a
+patient set that differs from an earlier answer by 1 to 9. The leftover rule is not applied to
+`lab_after_first_drug`; only the history rule covers that filter. The history lives in memory, so it
+resets on restart, and it cannot stop every combination or people working together.
+
+## Cross-check
+    python crosscheck.py --data <folder>    # Pandas recomputes the answer from the raw files
 
 ## Data decisions
 | Case | Decision and why |

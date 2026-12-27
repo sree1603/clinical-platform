@@ -30,7 +30,8 @@ def blanks_kept(con, table):
     names = [r[0] for r in con.execute(f"DESCRIBE clean.{table}").fetchall()]
     counts = con.execute("SELECT " + ", ".join(
         f'count(*) FILTER ("{c}" IS NULL)' for c in names) + f" FROM clean.{table}").fetchone()
-    return {c: n for c, n in zip(names, counts) if n}
+    # value_num is made by the pipeline and is empty for every text result, so it is not listed.
+    return {c: n for c, n in zip(names, counts) if n and c != "value_num"}
 
 
 def build_report(con, ingested, cleaned):

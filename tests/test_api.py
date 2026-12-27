@@ -7,16 +7,16 @@ from src.api import REFUSAL, create_app
 
 @pytest.fixture
 def client(tmp_path):
-    """20 made-up patients: all diabetic, 19 on metformin, 10 with HbA1c 7, one with 9.6."""
+    """25 made-up patients: all diabetic, 24 on metformin, 10 with HbA1c 7, one with 9.6."""
     path = tmp_path / "t.duckdb"
     con = duckdb.connect(str(path))
     con.execute("CREATE SCHEMA private")
-    con.execute("CREATE TABLE private.patients AS SELECT 'p' || i AS patient_id FROM range(20) t(i)")
+    con.execute("CREATE TABLE private.patients AS SELECT 'p' || i AS patient_id FROM range(25) t(i)")
     con.execute("CREATE TABLE private.conditions AS "
                 "SELECT patient_id, '44054006' AS code FROM private.patients")
     con.execute("""CREATE TABLE private.drug_first AS
         SELECT patient_id, 'metformin' AS generic_name, DATE '2000-01-01' AS first_date,
-               40 AS age_at_first FROM private.patients WHERE patient_id <> 'p19'""")
+               40 AS age_at_first FROM private.patients WHERE patient_id <> 'p24'""")
     con.execute("""CREATE TABLE private.observations AS
         SELECT 'p' || i AS patient_id, DATE '2001-01-01' AS test_date, '4548-4' AS code,
                CASE WHEN i = 0 THEN 9.6 ELSE 7.0 END AS value_num FROM range(10) t(i)""")
@@ -54,3 +54,42 @@ def test_bad_requests_are_rejected(client, filters):
 
 def test_sql_in_a_value_is_only_text(client):
     assert ask(client, drug_name="x' OR 1=1 --").json() == {"refused": REFUSAL}
+
+
+def test_two_queries_one_patient_apart_are_not_both_answered(tmp_path):
+    path = tmp_path / "g.duckdb"
+    con = duckdb.connect(str(path))
+    con.execute("CREATE SCHEMA private")
+    con.execute("CREATE TABLE private.patients AS SELECT 'p' || i AS patient_id FROM range(40) t(i)")
+    con.execute("""CREATE TABLE private.observations AS
+        SELECT 'p' || i AS patient_id, DATE '2001-01-01' AS test_date, 'x' AS code,
+               CAST(i AS DOUBLE) AS value_num FROM range(40) t(i)""")
+    con.close()
+    client = TestClient(create_app(path))
+
+    def above(value):
+        return ask(client, lab_code="x", operator=">", value=value).json()
+
+    assert above(19) == {"count": 20}
+    assert above(20) == {"refused": REFUSAL}   # 19 patients, one fewer than before
+    assert above(19) == {"count": 20}          # repeating the same question is fine
+    assert above(4) == {"refused": REFUSAL}    # only 5 patients are left out
+
+
+def test_date_condition_pair_is_not_answered_twice(tmp_path):
+    path = tmp_path / "d.duckdb"
+    con = duckdb.connect(str(path))
+    con.execute("CREATE SCHEMA private")
+    con.execute("CREATE TABLE private.patients AS SELECT 'p' || i AS patient_id FROM range(45) t(i)")
+    con.execute("""CREATE TABLE private.drug_first AS SELECT patient_id, 'metformin' AS generic_name,
+        DATE '2000-01-01' AS first_date, 40 AS age_at_first FROM private.patients
+        WHERE CAST(substr(patient_id, 2) AS INTEGER) < 30""")
+    con.execute("""CREATE TABLE private.observations AS  -- three results are before the drug
+        SELECT 'p' || i AS patient_id, 'x' AS code, 7.0 AS value_num,
+               CASE WHEN i < 3 THEN DATE '1999-01-01' ELSE DATE '2001-01-01' END AS test_date
+        FROM range(45) t(i) WHERE i < 20 OR i >= 30""")
+    con.close()
+    client = TestClient(create_app(path))
+    query = {"drug_name": "metformin", "lab_code": "x", "operator": ">", "value": 5}
+    assert ask(client, **query, lab_after_first_drug=True).json() == {"count": 17}
+    assert ask(client, **query).json() == {"refused": REFUSAL}
