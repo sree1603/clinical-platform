@@ -8,6 +8,7 @@ import duckdb
 from src.clean import clean
 from src.ingest import IngestError, ingest
 from src.privacy import build_private, load_key, private_research
+from src.quality import write_quality_report
 from src.report import write_report
 from src.research import report_lines, research
 
@@ -35,9 +36,12 @@ def main():
         if counts != research(con):
             raise IngestError("private and clean tables give different answers")
         answer = report_lines(counts)
+        write_quality_report(con, report, cleaned, out_dir)
         (out_dir / "research_answer.txt").write_text("\n".join(answer) + "\n", encoding="utf-8")
     except IngestError as error:
         sys.exit(f"ERROR: {error}")
+    except duckdb.Error as error:  # its message can quote data, so only the type is shown
+        sys.exit(f"ERROR: database error ({type(error).__name__})")
     finally:
         con.close()
 

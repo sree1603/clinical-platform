@@ -18,7 +18,7 @@ RESEARCH = {"diagnosis_code": "44054006", "drug_name": "metformin", "min_age_at_
             "lab_code": "4548-4", "operator": ">", "value": 5.7, "lab_after_first_drug": True}
 HBA1C = "2005-01-01T00:00:00Z,{},4548-4,HbA1c,{},{},numeric"
 BAD_ROWS = [  # (what we try, the line added to observations.csv)
-    ("HbA1c in another unit (mmol/mol)", HBA1C.format("p1", 43, "mmol/mol")),
+    ("HbA1c in an unknown unit (mg/dL)", HBA1C.format("p1", 43, "mg/dL")),
     ("HbA1c of 43 wrongly marked %", HBA1C.format("p1", 43, "%")),
     ("impossible date, 30 February", HBA1C.format("p1", 6.0, "%").replace("01-01T", "02-30T")),
     ("result for an unknown patient", HBA1C.format("nobody", 6.0, "%")),
@@ -31,7 +31,9 @@ def write_files(folder):
     ids = [f"p{i}" for i in range(1, 13)]
     good = [HBA1C.format(p, 9.9 if p == "p1" else 7.0, "%") for p in ids]
     files = {
-        "patients": ["Id,BIRTHDATE,DEATHDATE"] + [f"{p},1970-01-01," for p in ids],
+        "patients": ["Id,BIRTHDATE,DEATHDATE,SSN,FIRST,LAST"]
+                    + [f"{p},1970-01-01,,000-00-{i:04d},Demo{i},Person{i}"
+                       for i, p in enumerate(ids)],
         "conditions": ["START,STOP,PATIENT,CODE,DESCRIPTION"]
                       + [f"2000-01-01,,{p},44054006,Diabetes" for p in ids],
         "medications": ["START,STOP,PATIENT,CODE,DESCRIPTION"],
@@ -65,14 +67,21 @@ def main():
         ingest(folder, con, folder)
         clean(con)
         build_private(con, secrets.token_bytes(32))
+        private = con.execute("SELECT * FROM private.patients ORDER BY patient_id LIMIT 1")
+        names = [d[0] for d in private.description]
+        example = dict(zip(names, private.fetchone()))
         reasons = dict(con.execute("SELECT line_no, reason FROM clean.rejected_rows").fetchall())
         con.close()
 
-        print("\n2. Bad rows")
+        print("\n2. A made-up patient after de-identification")
+        for name, value in example.items():
+            print(f"  {name:<14}{value}")
+
+        print("\n3. Bad rows")
         for line_no, (title, _) in enumerate(BAD_ROWS, start=first_bad):
             print(f"  {title:<40}{reasons.get(line_no, 'ACCEPTED (unexpected)')}")
 
-        print("\n3. Bad queries")
+        print("\n4. Bad queries")
         client = TestClient(create_app(database))
         lab = {"lab_code": "4548-4", "operator": ">"}
         show("allowed: HbA1c above 5.7", client, {**lab, "value": 5.7})

@@ -14,7 +14,7 @@ FILES = {
     "observations": ["DATE,PATIENT,CODE,DESCRIPTION,VALUE,UNITS,TYPE",
                      "2002-01-01T00:00:00Z,p1,4548-4,HbA1c,6.1,%,numeric",
                      "2002-01-01T00:00:00Z,p1,4548-4,HbA1c,6.1,%,numeric",      # duplicate
-                     "2002-02-01T00:00:00Z,p1,4548-4,HbA1c,43,mmol/mol,numeric",  # wrong unit
+                     "2002-02-01T00:00:00Z,p1,4548-4,HbA1c,43,mg/dL,numeric",  # wrong unit
                      "2002-02-30T00:00:00Z,p1,4548-4,HbA1c,6.0,%,numeric",      # impossible
                      "1970-01-01T00:00:00Z,p1,4548-4,HbA1c,6.0,%,numeric",      # before birth
                      "2002-03-01T00:00:00Z,nobody,4548-4,HbA1c,6.0,%,numeric",  # unknown
@@ -65,3 +65,15 @@ def test_mislabelled_unit_is_standardised(con):
     row = con.execute("SELECT UNITS, value_num FROM clean.observations "
                       "WHERE CODE = '10834-0'").fetchone()
     assert row == ("g/dL", 2.7)
+
+
+def test_hba1c_in_mmol_per_mol_is_converted(tmp_path):
+    files = dict(FILES, observations=[FILES["observations"][0],
+                 "2002-01-01T00:00:00Z,p1,4548-4,HbA1c,43,mmol/mol,numeric"])
+    for name, lines in files.items():
+        (tmp_path / f"{name}.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    database = duckdb.connect()
+    ingest(tmp_path, database, tmp_path)
+    clean(database)
+    value, unit = database.execute("SELECT value_num, UNITS FROM clean.observations").fetchone()
+    assert (round(value, 2), unit) == (6.09, "%")

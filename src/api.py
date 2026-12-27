@@ -7,6 +7,8 @@ from typing import Literal
 
 import duckdb
 from fastapi import FastAPI, HTTPException
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.research import MIN_GROUP
@@ -73,6 +75,16 @@ def build_query(q):
 
 def create_app(db_path):
     app = FastAPI(title="Mini Clinical Data Platform")
+
+    @app.exception_handler(RequestValidationError)
+    def invalid(_request, error):
+        # Say what is wrong without repeating what was sent.
+        problems = []
+        for item in error.errors():
+            name = item["loc"][-1]
+            field = name if name in CountRequest.model_fields else "request"
+            problems.append({"field": field, "problem": item["msg"]})
+        return JSONResponse({"detail": problems}, status_code=422)
 
     @app.post("/count")
     def count(request: CountRequest):

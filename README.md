@@ -3,7 +3,7 @@
 Turns four raw CSV files into a cleaned, de-identified DuckDB store that answers count-only queries.
 
 ## Setup
-Needs a **stable** Python 3.10 or newer (not an alpha, beta or release candidate).
+Needs a **stable** Python 3.12 to 3.14 (not an alpha, beta or release candidate). Tested on 3.14.11.
 
     python -m venv .venv
     .venv\Scripts\activate          # Mac/Linux: source .venv/bin/activate
@@ -18,6 +18,7 @@ It prints rows loaded, kept and removed, then the research answer. Results go to
 |---|---|
 | `clinical.duckdb` | `raw`, `clean` and `private` tables. **Holds identifiers: never share it.** |
 | `rejected_rows.csv`, `fixed_rows.csv` | file, line number and reason for every removed or changed row |
+| `quality_report.md`, `.json` | rows loaded, kept and removed, and every rule with its count and reason |
 | `inspect.txt` | rule counts, unit and drug name summaries |
 | `research_answer.txt` | the answer, step by step |
 
@@ -42,6 +43,19 @@ Never commit that file.
 | `lab_after_first_drug` | the lab date is a later day than the first drug date |
 
 Counts under 10, including zero, are refused.
+
+## Data decisions
+| Case | Decision and why |
+|---|---|
+| Dates and timestamps | The calendar date as written is kept, with no time zone conversion, as the question asks. |
+| Exact repeats | One is kept; copies add nothing and inflate counts. |
+| Different values, same patient, day and test | All kept: there is no way to know which is right. |
+| Blank STOP or DEATHDATE | Kept: it means ongoing or not recorded. |
+| Blank result, start date, code or patient | Row removed: it cannot be used. |
+| Blank units on text results | Kept: text has no unit. |
+| Bad STOP or DEATHDATE | That value is blanked, the row is kept. |
+| Mixed units | Converted by `rules/units.csv`; unknown units and implausible values are removed. |
+| Unknown patients | Removed: the record cannot be tied to anyone checked. |
 
 ## Layout
     run.py          the pipeline
