@@ -2,6 +2,11 @@
 
 Turns four raw CSV files into a cleaned, de-identified DuckDB store that answers count-only queries.
 
+**Research answer: 66 patients** (382 with diabetes, 215 also on metformin, 215 of them adults,
+66 with a later HbA1c above 5.7).
+
+Design, limits and AI log: [DESIGN_one_page.pdf](DESIGN_one_page.pdf)
+
 ## Setup
 Needs a **stable** Python 3.12 to 3.14 (not an alpha, beta or release candidate). Tested on 3.14.11.
 
@@ -26,7 +31,7 @@ The made-up IDs use `PSEUDONYM_KEY` if set; otherwise a key is created once in `
 Never commit that file.
 
 ## Demo and tests
-    python demo.py                  # research answer and bad inputs
+    python demo.py       # run run.py first; shows the answer, bad inputs and a two-query attack
     python -m pytest -q
 
 ## Query API
