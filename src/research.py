@@ -1,14 +1,20 @@
 """Module 3: answer the research question from the clean tables."""
 MIN_GROUP = 10
-STEPS = ["type 2 diabetes", "and took metformin", "and was 18+ at first metformin",
-         "and had HbA1c above 5.7 on a later day"]
+# The research question. Change it here; the pipeline, cross-check and demo all use these.
+DIAGNOSIS = "44054006"  # type 2 diabetes
+DRUG = "metformin"
+LAB = "4548-4"  # HbA1c, %
+THRESHOLD = 5.7
+MIN_AGE = 18
+STEPS = ["type 2 diabetes", f"and took {DRUG}", f"and was {MIN_AGE}+ at first {DRUG}",
+         f"and had HbA1c above {THRESHOLD} on a later day"]
 
-COHORT = """
+COHORT = f"""
 WITH diabetes AS (
-    SELECT DISTINCT PATIENT AS id FROM clean.conditions WHERE CODE = '44054006'),
+    SELECT DISTINCT PATIENT AS id FROM clean.conditions WHERE CODE = '{DIAGNOSIS}'),
 metformin AS (
     SELECT PATIENT AS id, min(START) AS first_day FROM clean.medications
-    WHERE generic_name LIKE '%metformin%' OR lower(DESCRIPTION) LIKE '%metformin%'
+    WHERE generic_name LIKE '%{DRUG}%'
     GROUP BY PATIENT),
 aged AS (  -- age = completed birthdays on the first metformin date
     SELECT m.id, m.first_day, p.BIRTHDATE AS birth,
@@ -19,12 +25,12 @@ aged AS (  -- age = completed birthdays on the first metformin date
 high AS (
     SELECT a.id, min(o.DATE) AS high_day
     FROM aged a JOIN clean.observations o ON o.PATIENT = a.id
-    WHERE o.CODE = '4548-4' AND o.value_num > 5.7 AND o.DATE > a.first_day
+    WHERE o.CODE = '{LAB}' AND o.value_num > {THRESHOLD} AND o.DATE > a.first_day
     GROUP BY a.id)
 SELECT d.id, a.birth, a.first_day, a.age, h.high_day,
        a.id IS NOT NULL AS on_metformin,
-       coalesce(a.age >= 18, false) AS adult,
-       coalesce(a.age >= 18, false) AND h.id IS NOT NULL AS counted
+       coalesce(a.age >= {MIN_AGE}, false) AS adult,
+       coalesce(a.age >= {MIN_AGE}, false) AND h.id IS NOT NULL AS counted
 FROM diabetes d
 LEFT JOIN aged a ON a.id = d.id
 LEFT JOIN high h ON h.id = d.id

@@ -9,6 +9,7 @@ import secrets
 from pathlib import Path
 
 from src.ingest import IngestError
+from src.research import DIAGNOSIS, DRUG, LAB, MIN_AGE, THRESHOLD
 
 # Names, addresses and ID numbers: replaced by a made-up value per patient and field.
 IDENTITY = ["SSN", "DRIVERS", "PASSPORT", "PREFIX", "FIRST", "LAST", "SUFFIX", "MAIDEN",
@@ -125,21 +126,31 @@ def check_no_leaks(con):
             raise IngestError(f"Privacy check failed: private.{table}.{column}")
 
 
+def share_private(con, path):
+    """Copy only the private tables into the database that is kept."""
+    target = Path(path).as_posix().replace("'", "''")
+    con.execute(f"ATTACH '{target}' AS share")
+    con.execute("CREATE SCHEMA share.private")
+    for table in ("patients", "conditions", "medications", "observations", "drug_first"):
+        con.execute(f"CREATE TABLE share.private.{table} AS SELECT * FROM private.{table}")
+    con.execute("DETACH share")
+
+
 def private_research(con):
     """The same question asked of the private tables only."""
-    return list(con.execute("""
+    return list(con.execute(f"""
         WITH diabetes AS (
-            SELECT DISTINCT patient_id FROM private.conditions WHERE code = '44054006'),
+            SELECT DISTINCT patient_id FROM private.conditions WHERE code = '{DIAGNOSIS}'),
         metformin AS (
             SELECT patient_id, min(first_date) AS first_date, min(age_at_first) AS age
-            FROM private.drug_first WHERE generic_name LIKE '%metformin%' GROUP BY patient_id),
+            FROM private.drug_first WHERE generic_name LIKE '%{DRUG}%' GROUP BY patient_id),
         high AS (
             SELECT DISTINCT m.patient_id FROM metformin m
             JOIN private.observations o USING (patient_id)
-            WHERE o.code = '4548-4' AND o.value_num > 5.7 AND o.test_date > m.first_date)
+            WHERE o.code = '{LAB}' AND o.value_num > {THRESHOLD} AND o.test_date > m.first_date)
         SELECT count(*), count(*) FILTER (m.patient_id IS NOT NULL),
-               count(*) FILTER (m.age >= 18),
-               count(*) FILTER (m.age >= 18 AND h.patient_id IS NOT NULL)
+               count(*) FILTER (m.age >= {MIN_AGE}),
+               count(*) FILTER (m.age >= {MIN_AGE} AND h.patient_id IS NOT NULL)
         FROM diabetes d
         LEFT JOIN metformin m USING (patient_id)
         LEFT JOIN high h USING (patient_id)""").fetchone())

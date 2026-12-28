@@ -53,7 +53,12 @@ def build_report(con, ingested, cleaned):
     mixed = con.execute("""SELECT count(*) FROM (
         SELECT code FROM private.observations GROUP BY code
         HAVING count(DISTINCT coalesce(units, '')) > 1)""").fetchone()[0]
-    return {"files": files, "same_day_tests_with_different_values_kept": repeats,
+    text_left_out = con.execute(
+        "SELECT count(*) FROM clean.observations WHERE value_num IS NULL").fetchone()[0]
+    names, rows = con.execute("""SELECT count(DISTINCT DESCRIPTION), count(*)
+        FROM clean.medications WHERE generic_name <> lower(DESCRIPTION)""").fetchone()
+    return {"files": files, "text_results_left_out_of_private": text_left_out,
+            "drug_descriptions_normalised": names, "medication_rows_normalised": rows, "same_day_tests_with_different_values_kept": repeats,
             "lab_codes_with_more_than_one_unit": mixed}
 
 
@@ -72,7 +77,12 @@ def to_markdown(report):
         lines += [f"- {name} {column}: {n:,}" for column, n in f["blank_values_kept"].items()]
     lines += ["", f"Same patient, day and test with different values (kept): "
                   f"{report['same_day_tests_with_different_values_kept']:,}",
-              f"Lab codes with more than one unit: {report['lab_codes_with_more_than_one_unit']}"]
+              f"Lab codes with more than one unit: {report['lab_codes_with_more_than_one_unit']}",
+              f"Text lab results left out of private tables (free text can hold names): "
+              f"{report['text_results_left_out_of_private']:,}",
+              f"Drug descriptions turned into generic names: "
+              f"{report['drug_descriptions_normalised']:,} "
+              f"({report['medication_rows_normalised']:,} rows)"]
     return "\n".join(lines) + "\n"
 
 

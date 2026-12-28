@@ -77,3 +77,10 @@ def test_hba1c_in_mmol_per_mol_is_converted(tmp_path):
     clean(database)
     value, unit = database.execute("SELECT value_num, UNITS FROM clean.observations").fetchone()
     assert (round(value, 2), unit) == (6.09, "%")
+
+
+@pytest.mark.parametrize("description", [
+    "Fortamet 500 MG Extended Release Oral Tablet [Metformin]",
+    "Glucophage 850 MG Oral Tablet", "metformin XR", "Glucophage-XR Metformin 750 MG"])
+def test_unusual_metformin_names(description):
+    assert generic_name(description) == "metformin"

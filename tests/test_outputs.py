@@ -5,6 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import duckdb
 from fastapi.testclient import TestClient
 
 from src.api import create_app
@@ -34,6 +35,14 @@ def test_new_folder_runs_and_no_output_identifies_anyone(tmp_path):
         capture_output=True, text=True)
     assert run.returncode == 0, run.stderr
     assert "refused" in run.stdout
+
+    # The kept database holds private tables only, and no original value in its bytes.
+    con = duckdb.connect(str(out / "clinical.duckdb"), read_only=True)
+    schemas = con.execute("SELECT DISTINCT table_schema FROM information_schema.tables").fetchall()
+    con.close()
+    assert schemas == [("private",)]
+    stored = (out / "clinical.duckdb").read_bytes()
+    assert not [s for s in SECRETS if s.encode() in stored]
 
     client = TestClient(create_app(out / "clinical.duckdb"))
     replies = [client.post("/count", json=body).text for body in (

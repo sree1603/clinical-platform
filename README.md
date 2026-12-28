@@ -16,7 +16,7 @@ It prints rows loaded, kept and removed, then the research answer. Results go to
 
 | File | What it holds |
 |---|---|
-| `clinical.duckdb` | `raw`, `clean` and `private` tables. **Holds identifiers: never share it.** |
+| `clinical.duckdb` | `private` tables only. Raw and clean tables are built in a temporary database that is deleted. |
 | `rejected_rows.csv`, `fixed_rows.csv` | file, line number and reason for every removed or changed row |
 | `quality_report.md`, `.json` | rows loaded, kept and removed, and every rule with its count and reason |
 | `inspect.txt` | rule counts, unit and drug name summaries |
@@ -67,7 +67,7 @@ resets on restart, and it cannot stop every combination or people working togeth
     run.py          the pipeline
     demo.py         the demo
     src/            ingest, clean, research, privacy, api
-    rules/          unit conversions and drug name exceptions
+    rules/          unit conversions, brand names and drug name exceptions
     tests/
 
 Data: Coherent Data Set, MITRE, CC BY 4.0 (not included in this repository).

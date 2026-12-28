@@ -3,6 +3,7 @@
 Run after run.py:  python crosscheck.py --data <folder>
 """
 import argparse
+import csv
 import sys
 from pathlib import Path
 
@@ -10,7 +11,7 @@ import duckdb
 import pandas as pd
 
 from src.privacy import private_research
-from src.research import report_lines
+from src.research import DIAGNOSIS, DRUG, LAB, MIN_AGE, THRESHOLD, report_lines
 
 
 def read(folder, name, columns):
@@ -20,10 +21,12 @@ def read(folder, name, columns):
 
 def pandas_counts(folder):
     conditions = read(folder, "conditions", ["PATIENT", "CODE"])
-    diabetes = set(conditions.loc[conditions.CODE == "44054006", "PATIENT"])
+    diabetes = set(conditions.loc[conditions.CODE == DIAGNOSIS, "PATIENT"])
 
     drugs = read(folder, "medications", ["START", "PATIENT", "DESCRIPTION"])
-    drugs = drugs[drugs.DESCRIPTION.str.contains("metformin", case=False, na=False)]
+    with open(Path(__file__).parent / "rules" / "brands.csv", encoding="utf-8", newline="") as f:
+        words = [r["word"] for r in csv.DictReader(f) if DRUG in r["generic_name"]] + [DRUG]
+    drugs = drugs[drugs.DESCRIPTION.str.contains("|".join(words), case=False, na=False)]
     drugs = drugs.assign(day=pd.to_datetime(drugs.START.str[:10], errors="coerce"))
     first = drugs.groupby("PATIENT").day.min().dropna().rename("first").reset_index()
 
@@ -34,13 +37,13 @@ def pandas_counts(folder):
     before_birthday = (cohort["first"].dt.month * 100 + cohort["first"].dt.day
                        < cohort.birth.dt.month * 100 + cohort.birth.dt.day)
     age = cohort["first"].dt.year - cohort.birth.dt.year - before_birthday.astype(int)
-    adults = cohort[age >= 18]
+    adults = cohort[age >= MIN_AGE]
 
     labs = read(folder, "observations", ["DATE", "PATIENT", "CODE", "VALUE", "UNITS"])
-    labs = labs[labs.CODE == "4548-4"]
+    labs = labs[labs.CODE == LAB]
     value = pd.to_numeric(labs.VALUE, errors="coerce")
     value = value.where(labs.UNITS != "mmol/mol", value * 0.09148 + 2.152)
-    valid = labs.UNITS.isin(["%", "mmol/mol"]) & value.between(2, 20) & (value > 5.7)
+    valid = labs.UNITS.isin(["%", "mmol/mol"]) & value.between(2, 20) & (value > THRESHOLD)
     labs = labs[valid].assign(day=pd.to_datetime(labs.DATE[valid].str[:10], errors="coerce"))
     joined = adults.merge(labs, on="PATIENT")
     high = joined[joined.day > joined["first"]].PATIENT.nunique()
