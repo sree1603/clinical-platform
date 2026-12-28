@@ -1,6 +1,7 @@
 """Module 3: answer the research question from the clean tables."""
 MIN_GROUP = 10
-# The research question. Change it here; the pipeline, cross-check and demo all use these.
+# The question's values. Boundary tests expect age 18 and 5.7.
+# A new diagnosis or lab also needs new STEPS labels; a new lab needs crosscheck.py units.
 DIAGNOSIS = "44054006"  # type 2 diabetes
 DRUG = "metformin"
 LAB = "4548-4"  # HbA1c, %
